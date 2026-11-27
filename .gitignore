@@ -1,0 +1,12 @@
+# Build output: rebuilt by build.sh / package.py. Publish the zips as a GitHub Release instead.
+*.dll
+*.pdb
+dist/
+*.zip
+
+# Editor / OS clutter
+.vs/
+.vscode/
+*.user
+Thumbs.db
+.DS_Store

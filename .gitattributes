@@ -1,0 +1,5 @@
+# Keep line endings stable across Windows/Linux checkouts; shell scripts must stay LF.
+* text=auto eol=lf
+*.sh text eol=lf
+*.dll binary
+*.zip binary
