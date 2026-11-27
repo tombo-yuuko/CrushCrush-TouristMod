@@ -1,4 +1,4 @@
-LOVE LEVEL VIEWER  v1.5.0  -  a mod for Crush Crush (Steam, Windows)
+LOVE LEVEL VIEWER  v1.5.1  -  a mod for Crush Crush (Steam, Windows)
 =====================================================================
 
 Relationships in Crush Crush only go forward. This mod lets you look back:
@@ -25,9 +25,11 @@ On the girl screen, around the Affection Meter:
 * Level up (under Live)           Replays the level-up into the level you're
                                   viewing, like the game: part 1 with its voice
                                   and the game's Level Up button, which shows
-                                  part 2, then the milestone picture (Awkward
-                                  Besties, Girlfriend, Lover). It's only a
-                                  replay: the button never levels her up.
+                                  part 2, then the level-up banner at the top
+                                  of the screen and the milestone picture
+                                  (Awkward Besties, Girlfriend, Lover). It's
+                                  only a replay: the button never levels her up
+                                  and no achievement is unlocked.
 
 * Line selectors (right of meter) Up/down arrows (or mouse wheel on the
   [ ^ ] [ 3/7 ] [ v ]             number) pick a specific line.
@@ -77,7 +79,7 @@ INSTALL
 3. Start the game. The first launch takes a few seconds longer.
 
 Check it worked: BepInEx\LogOutput.log should contain
-"Love Level Viewer 1.5.0 loaded."
+"Love Level Viewer 1.5.1 loaded."
 
 Already use BepInEx 5 (x86) for other mods? Just copy
 BepInEx\plugins\LoveLevelViewer\ into your existing plugins folder.

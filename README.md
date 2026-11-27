@@ -7,7 +7,7 @@ Relationships in Crush Crush only go forward. This mod lets you look back.
 ## Features
 
 - **View any level you've reached.** Drag along the Affection Meter to see a girl as she was at an earlier level: her look, poses, greetings, and the Talk/Poke/Gift/Date lines and voice for that level. **Live** returns to her real level. Outfits are Lover-only, so they're hidden below Lover and come back on Live.
-- **Replay a level-up.** **Level up** plays the level-up into the level you're viewing, like the game does: part 1, the game's Level Up button, part 2, then the milestone picture (Awkward Besties, Girlfriend, Lover). It's only a replay and can't level her up.
+- **Replay a level-up.** **Level up** plays the level-up into the level you're viewing, like the game does: part 1, the game's Level Up button, part 2, then the level-up banner and the milestone picture (Awkward Besties, Girlfriend, Lover). It's only a replay: it can't level her up or unlock achievements.
 - **Pick a specific line.** Selectors next to the meter choose an exact Talk/Flirt/Seduce line or poke line instead of a random one. Selected lines play as previews, with no hearts and no cooldown. At 0 the game behaves normally.
 - **SFW switch.** With NSFW mode on, switch dialogue (text and voice) and Phone Fling pictures to their SFW versions. The game's own NSFW setting is unchanged. Only shown if NSFW mode is on.
 - **Phone Fling transcript.** A read-only log of a fling up to where you've got, with both reply options side by side and your pick highlighted.
@@ -36,7 +36,7 @@ Requirements:
 sh build.sh "/d/SteamLibrary/steamapps/common/CrushCrush"
 
 # Make the release zips in dist/
-python package.py 1.5.0 "D:/SteamLibrary/steamapps/common/CrushCrush"
+python package.py 1.5.1 "D:/SteamLibrary/steamapps/common/CrushCrush"
 ```
 
 To test, copy `LoveLevelViewer.dll` into the game's `BepInEx/plugins/` with the game closed.

@@ -35,7 +35,7 @@ namespace LoveLevelViewer
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "local.crushcrush.lovelevelviewer";
-        public const string Version = "1.5.0";
+        public const string Version = "1.5.1";
 
         internal static ManualLogSource Log;
 
@@ -1157,9 +1157,33 @@ namespace LoveLevelViewer
             else if (replayTarget == 9) cg = Girl.SpriteType.Lover;
             else hasCg = false;
 
+            ShowLevelUpBanner(g, replayTarget);
             ShowGreeting(g);
             if (hasCg && girls.KissPopup != null)
                 GameState.CurrentState.StartCoroutine(girls.KissPopup.InitAsync(g, cg));
+        }
+
+        /// The banner at the top of the screen that a real level-up shows ("... is now your Frenemy",
+        /// often with a personal twist). It's the text of that girl/level's love achievement. A real
+        /// level-up shows it via Achievements.TriggerAchievement, which also unlocks the achievement,
+        /// awards diamonds/prestige and saves, so here only the banner text is queued
+        /// (NotificationType.Message is displayed identically and doesn't save anything).
+        private static void ShowLevelUpBanner(Girl g, int level)
+        {
+            try
+            {
+                foreach (KeyValuePair<short, AchievementModel> kv in Universe.Achievements)
+                {
+                    AchievementModel a = kv.Value;
+                    if (a == null || a.Requirement != AchievementModel.AchievementType.GirlLevel) continue;
+                    if (a.Target - 1 != (int)g.GirlName || Mathf.RoundToInt((float)a.Value) != level) continue;
+                    if (string.IsNullOrEmpty(a.Notification)) return;
+                    Notifications.AddNotification(Notifications.NotificationType.Message,
+                                                  "achievements_" + a.Localization + "_2", a.Notification);
+                    return;
+                }
+            }
+            catch (Exception e) { Plugin.Log.LogDebug("Level-up banner: " + e.Message); }
         }
     }
 
