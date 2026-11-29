@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 The Love Level Viewer authors
+Copyright (c) 2026 The Tourist Mod authors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -21,7 +21,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ---------------------------------------------------------------------------
-This license covers the Love Level Viewer source code in this repository only.
+This license covers the Tourist Mod source code in this repository only.
 Crush Crush and its content belong to Sad Panda Studios. Release zips bundle
 BepInEx (https://github.com/BepInEx/BepInEx), which is licensed separately
 under the LGPL-2.1.

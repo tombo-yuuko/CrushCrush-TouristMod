@@ -1,12 +1,12 @@
 #!/bin/sh
-# Builds LoveLevelViewer.dll against the game's assemblies + BepInEx core.
+# Builds TouristMod.dll against the game's assemblies + BepInEx core.
 #
 # Usage:  sh build.sh [path-to-CrushCrush-folder]
 #
 # The game folder can also come from $CRUSHCRUSH_DIR. If neither is given, the repo is
-# assumed to live in <game>/_mods_src/LoveLevelViewer. BepInEx must be installed in the
+# assumed to live in <game>/_mods_src/TouristMod. BepInEx must be installed in the
 # game folder (BepInEx/core). The C# compiler comes from $CSC, or is looked up in the usual
-# Visual Studio / Build Tools locations.
+# Visual Studio / Build Tools locations. Extra compiler flags can be passed in $CSC_FLAGS.
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GAME="${1:-${CRUSHCRUSH_DIR:-$HERE/../..}}"
@@ -26,8 +26,8 @@ fi
 
 REFS=""
 for f in "$MANAGED"/*.dll; do REFS="$REFS -r:$(cygpath -w "$f")"; done
-"$CSC" -nologo -noconfig -nostdlib+ -target:library -optimize+ -langversion:7.3 \
-  -out:"$(cygpath -w "$HERE/LoveLevelViewer.dll")" $REFS \
+"$CSC" -nologo -noconfig -nostdlib+ -target:library -optimize+ -langversion:7.3 $CSC_FLAGS \
+  -out:"$(cygpath -w "$HERE/TouristMod.dll")" $REFS \
   -r:"$(cygpath -w "$CORE/BepInEx.dll")" -r:"$(cygpath -w "$CORE/0Harmony.dll")" \
-  "$(cygpath -w "$HERE/LoveLevelViewer.cs")"
-echo "Built $HERE/LoveLevelViewer.dll"
+  "$(cygpath -w "$HERE/TouristMod.cs")"
+echo "Built $HERE/TouristMod.dll"

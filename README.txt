@@ -1,4 +1,4 @@
-LOVE LEVEL VIEWER  v1.5.1  -  a mod for Crush Crush (Steam, Windows)
+TOURIST MOD  v1.6.0  -  a mod for Crush Crush (Steam, Windows)
 =====================================================================
 
 Relationships in Crush Crush only go forward. This mod lets you look back:
@@ -61,7 +61,13 @@ On the girl screen, around the Affection Meter:
                                   had to pick a reply, both options are shown
                                   side by side with your pick highlighted, and
                                   her lines that change with your pick are
-                                  shown both ways. Never changes the fling.
+                                  shown both ways. Scroll with the mouse wheel
+                                  or the scrollbar. Never changes the fling.
+
+* Exit (top bar, left of SFW)     Saves and closes the game without the crash
+                                  report BepInEx causes on a normal quit (see
+                                  NOTES). Click once ("Exit?"), then again
+                                  within 3 seconds to confirm.
 
 * Dark One & Q-Pernikiss          Normally locked once their storyline ends.
                                   With this mod you can select them again and
@@ -79,16 +85,22 @@ INSTALL
 3. Start the game. The first launch takes a few seconds longer.
 
 Check it worked: BepInEx\LogOutput.log should contain
-"Love Level Viewer 1.5.1 loaded."
+"Tourist Mod 1.6.0 loaded."
+
+Upgrading from "Love Level Viewer" (this mod's old name, v1.5.1 or older)?
+Delete BepInEx\plugins\LoveLevelViewer\ first. While it's there, the new
+version won't load. Your old settings are in
+BepInEx\config\local.crushcrush.lovelevelviewer.cfg; rename it to
+local.touristmod.cfg to keep them.
 
 Already use BepInEx 5 (x86) for other mods? Just copy
-BepInEx\plugins\LoveLevelViewer\ into your existing plugins folder.
+BepInEx\plugins\TouristMod\ into your existing plugins folder.
 
 
 SETTINGS
 --------
 After the first launch, edit (with the game closed):
-    BepInEx\config\local.crushcrush.lovelevelviewer.cfg
+    BepInEx\config\local.touristmod.cfg
 
   LeftButtonsX, LiveY, LevelUpY   Move the Live / Level up buttons.
   SelectorX, TalkSelectorY,       Move the two line selectors.
@@ -102,6 +114,7 @@ After the first launch, edit (with the game closed):
   SfwToggleOffsetX / Y            Move the SFW switch.
   TranscriptButtonNudgeX / Y      Nudge the phone's Transcript button.
   TranscriptFontSize              Transcript text size.
+  ExitButton / ExitOffsetX / Y    Show / move the Exit button.
 
 
 UNINSTALL
@@ -110,7 +123,7 @@ Delete winhttp.dll, doorstop_config.ini, .doorstop_version and the
 BepInEx folder from the game folder. No game files are modified.
 
 To keep BepInEx for other mods, delete only
-BepInEx\plugins\LoveLevelViewer\.
+BepInEx\plugins\TouristMod\.
 
 
 NOTES
@@ -119,6 +132,12 @@ NOTES
   own risk.
 * A game update can break it. If the controls disappear or the game acts
   strangely, remove the mod and check for a newer version.
+* Crash report when closing the game: with BepInEx installed, this game
+  crashes at the very end of a normal quit (inside Mono's shutdown), and
+  Steam files a crash report. It happens with BepInEx alone, without this
+  mod, and the stock game doesn't do it. It's harmless: the game has
+  already saved by then. Use the mod's Exit button to avoid it; it runs the
+  game's own save first, then closes before the crashing step.
 * The SFW switch doesn't change girl intros/cutscenes whose text is packed
   with their NSFW pictures.
 * Bundled loader: BepInEx 5.4.23.6 (x86), https://github.com/BepInEx/BepInEx

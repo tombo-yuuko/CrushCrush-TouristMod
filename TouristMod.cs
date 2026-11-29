@@ -1,4 +1,4 @@
-// Love Level Viewer - a BepInEx 5 plugin for Crush Crush.
+// Tourist Mod - a BepInEx 5 plugin for Crush Crush.
 //
 // For players who have reached content already: revisit it without changing progress.
 // * View a girl at any relationship level she has reached (sprite/mood, pose, dialogue
@@ -21,6 +21,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.InteropServices;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -29,13 +30,16 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
-namespace LoveLevelViewer
+namespace TouristMod
 {
-    [BepInPlugin(Guid, "Love Level Viewer", Version)]
+    [BepInPlugin(Guid, "Tourist Mod", Version)]
+    // The same mod was called "Love Level Viewer" up to v1.5.1. If that old plugin is still installed,
+    // BepInEx won't load this one, so the two never patch the game twice.
+    [BepInIncompatibility("local.crushcrush.lovelevelviewer")]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "local.crushcrush.lovelevelviewer";
-        public const string Version = "1.5.1";
+        public const string Guid = "local.touristmod";
+        public const string Version = "1.6.0";
 
         internal static ManualLogSource Log;
 
@@ -58,6 +62,9 @@ namespace LoveLevelViewer
         internal static ConfigEntry<KeyboardShortcut> SfwToggleKey;
         internal static ConfigEntry<float> SfwToggleOffsetX;
         internal static ConfigEntry<float> SfwToggleOffsetY;
+        internal static ConfigEntry<bool> ExitButton;
+        internal static ConfigEntry<float> ExitOffsetX;
+        internal static ConfigEntry<float> ExitOffsetY;
         internal static ConfigEntry<float> TranscriptButtonNudgeX;
         internal static ConfigEntry<float> TranscriptButtonNudgeY;
         internal static ConfigEntry<int> TranscriptFontSize;
@@ -69,6 +76,9 @@ namespace LoveLevelViewer
             SfwToggleKey = Config.Bind("SFW Dialogue", "SfwToggleKey", new KeyboardShortcut(KeyCode.F9), "Key that flips SfwDialogue.");
             SfwToggleOffsetX = Config.Bind("SFW Dialogue", "SfwToggleOffsetX", -70f, "Top-bar switch position, X offset from the game's X close button.");
             SfwToggleOffsetY = Config.Bind("SFW Dialogue", "SfwToggleOffsetY", 0f, "Top-bar switch position, Y offset from the game's X close button.");
+            ExitButton = Config.Bind("Safe Exit", "ExitButton", true, "Show an Exit button in the top bar that saves and closes the game without the BepInEx exit crash report.");
+            ExitOffsetX = Config.Bind("Safe Exit", "ExitOffsetX", -140f, "Exit button position, X offset from the game's X close button.");
+            ExitOffsetY = Config.Bind("Safe Exit", "ExitOffsetY", 0f, "Exit button position, Y offset from the game's X close button.");
             TranscriptButtonNudgeX = Config.Bind("Phone Transcript", "TranscriptButtonNudgeX", -5f, "Transcript button: X nudge from its spot centred between the back arrow and the contact picture.");
             TranscriptButtonNudgeY = Config.Bind("Phone Transcript", "TranscriptButtonNudgeY", 0f, "Transcript button: Y nudge from that spot.");
             TranscriptFontSize = Config.Bind("Phone Transcript", "TranscriptFontSize", 13, "Font size of the transcript text.");
@@ -87,7 +97,7 @@ namespace LoveLevelViewer
             ShowControls = Config.Bind("General", "ShowControls", true, "Whether the viewer controls are shown.");
 
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);
-            Log.LogInfo("Love Level Viewer " + Version + " loaded.");
+            Log.LogInfo("Tourist Mod " + Version + " loaded.");
         }
 
         private void Update()
@@ -99,6 +109,7 @@ namespace LoveLevelViewer
             }
             if (SfwToggleKey.Value.IsDown()) SfwText.Toggle();
             SfwText.TickTopBarSwitch();
+            SafeExit.Tick();
         }
 
     }
@@ -676,7 +687,7 @@ namespace LoveLevelViewer
             arial = Resources.GetBuiltinResource<Font>("Arial.ttf");
             font = g.AffectionText != null && g.AffectionText.font != null ? g.AffectionText.font : arial;
 
-            GameObject rootGo = new GameObject("LoveLevelViewer", typeof(RectTransform));
+            GameObject rootGo = new GameObject("TouristMod", typeof(RectTransform));
             root = (RectTransform)rootGo.transform;
             root.SetParent(parent, false);
             root.SetAsLastSibling();
@@ -1275,7 +1286,7 @@ namespace LoveLevelViewer
         public static Button Button(Transform parent, string label, Font font, int fontSize, Vector2 size,
                                     RectTransform anchorFrom, Vector2 offset, Color color, out Image img, out Text text)
         {
-            RectTransform rt = Rect("LLV " + label, parent, typeof(Image), typeof(Button), typeof(LayoutElement));
+            RectTransform rt = Rect("TM " + label, parent, typeof(Image), typeof(Button), typeof(LayoutElement));
             rt.GetComponent<LayoutElement>().ignoreLayout = true;
             if (anchorFrom != null)
             {
@@ -1370,6 +1381,107 @@ namespace LoveLevelViewer
             bool on = Plugin.SfwDialogue.Value;
             buttonImage.color = on ? On : OffColor;
             buttonText.text = on ? "SFW: on" : "SFW";
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Safe Exit: save like the game does, then end the process before Mono's shutdown.
+    // With BepInEx loaded, this Unity/Mono build crashes in mono_jit_cleanup -> mono_domain_free
+    // on every normal quit (tested: the stock game exits cleanly, BepInEx alone crashes), which
+    // makes Steam file a crash report. The game itself saves in GameState.Quit():
+    //   StoreState(force: true); PlayerPrefs.Save(); Application.Quit();
+    // Exit does the same two saves (synchronous, incl. the Steam Cloud write), shuts Steam down
+    // like SteamManager.OnDestroy, and then terminates instead of Application.Quit().
+    // ---------------------------------------------------------------------
+    internal static class SafeExit
+    {
+        [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll")] private static extern bool TerminateProcess(IntPtr process, uint exitCode);
+
+        private static Button button;
+        private static Image image;
+        private static Text label;
+        private static float armedUntil;
+        private static float nextCheck;
+
+        private static readonly Color Idle = new Color(0.35f, 0.35f, 0.35f, 0.75f);
+        private static readonly Color Armed = new Color(0.85f, 0.25f, 0.30f, 0.95f);
+
+        public static void Tick()
+        {
+            if (button != null && armedUntil > 0f && Time.unscaledTime > armedUntil) Disarm();
+            if (Time.unscaledTime < nextCheck) return;
+            nextCheck = Time.unscaledTime + 0.5f;
+            if (button == null)
+            {
+                if (GameState.CurrentState == null) return;
+                Transform close = GameState.CurrentState.transform.Find("Mute Buttons/Close Button");
+                if (close == null) return;
+                Text t = close.GetComponentInChildren<Text>();
+                Font font = t != null && t.font != null ? t.font : UiKit.Arial;
+                button = UiKit.Button(close.parent, "Exit", font, 12, new Vector2(64f, 22f), (RectTransform)close,
+                                      new Vector2(Plugin.ExitOffsetX.Value, Plugin.ExitOffsetY.Value),
+                                      Idle, out image, out label);
+                button.onClick.AddListener(OnClick);
+            }
+            bool show = Plugin.ExitButton.Value;
+            if (button.gameObject.activeSelf != show) button.gameObject.SetActive(show);
+#if TM_TEST
+            // Test builds only: press Exit automatically once, if the marker file exists.
+            string marker = System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "tm_test_exit");
+            if (System.IO.File.Exists(marker) && Time.realtimeSinceStartup > 60f)
+            {
+                System.IO.File.Delete(marker);
+                Plugin.Log.LogInfo("Safe exit: TEST trigger");
+                ExitNow();
+            }
+#endif
+        }
+
+        private static void Disarm()
+        {
+            armedUntil = 0f;
+            if (button == null) return;
+            image.color = Idle;
+            label.text = "Exit";
+        }
+
+        private static void OnClick()
+        {
+            if (armedUntil <= 0f)
+            {
+                // First click only arms it, so a stray click can't close the game.
+                armedUntil = Time.unscaledTime + 3f;
+                image.color = Armed;
+                label.text = "Exit?";
+                return;
+            }
+            ExitNow();
+        }
+
+        private static void ExitNow()
+        {
+            try
+            {
+                Plugin.Log.LogInfo("Safe exit: saving...");
+                if (GameState.CurrentState != null) GameState.CurrentState.StoreState(true);
+                global::PlayerPrefs.Save(); // also writes the Steam Cloud save
+                if (SteamManager.Initialized) Steamworks.SteamAPI.Shutdown();
+                Plugin.Log.LogInfo("Safe exit: saved, closing.");
+            }
+            catch (Exception e)
+            {
+                // Never skip a failed save: fall back to the game's normal quit.
+                Plugin.Log.LogError("Safe exit: save failed, using the normal quit instead: " + e);
+                Application.Quit();
+                return;
+            }
+            // BepInEx writes LogOutput.log in batches; flush it so the last lines aren't lost.
+            foreach (BepInEx.Logging.ILogListener listener in new List<BepInEx.Logging.ILogListener>(BepInEx.Logging.Logger.Listeners))
+            {
+                try { listener.Dispose(); } catch (Exception) { }
+            }
+            TerminateProcess(GetCurrentProcess(), 0);
         }
     }
 
@@ -1474,7 +1586,7 @@ namespace LoveLevelViewer
         private static readonly AccessTools.FieldRef<Cellphone, PhoneModel> currentGirl =
             AccessTools.FieldRefAccess<Cellphone, PhoneModel>("CurrentGirl");
 
-        private const string OverlayName = "LLV Transcript";
+        private const string OverlayName = "TM Transcript";
 
         // All solid colours; each caption colour is chosen to contrast with its own bubble.
         private static Color Hex(int rgb) { return new Color(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, 1f); }
@@ -1589,9 +1701,10 @@ namespace LoveLevelViewer
             UiKit.Label(closeRt, UiKit.Arial, 14, "X", TextAnchor.MiddleCenter);
             closeRt.GetComponent<Button>().onClick.AddListener(delegate { Close(phone); });
 
-            // Scroll view.
+            // Scroll view (leaves a strip on the right for the scrollbar).
+            const float barWidth = 12f;
             RectTransform viewport = UiKit.Rect("Viewport", overlay, typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
-            UiKit.Stretch(viewport, new Vector2(0f, 0f), new Vector2(0f, -30f));
+            UiKit.Stretch(viewport, new Vector2(0f, 0f), new Vector2(-(barWidth + 4f), -30f));
             viewport.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0f);
             RectTransform content = UiKit.Rect("Content", viewport, typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             content.anchorMin = new Vector2(0f, 1f); content.anchorMax = new Vector2(1f, 1f);
@@ -1611,6 +1724,30 @@ namespace LoveLevelViewer
             sr.vertical = true;
             sr.movementType = ScrollRect.MovementType.Clamped;
             sr.scrollSensitivity = 30f;
+
+            // Vertical scrollbar: drag the handle, click the track to page, wheel still works.
+            RectTransform bar = UiKit.Rect("Scrollbar", overlay, typeof(Image), typeof(Scrollbar));
+            bar.anchorMin = new Vector2(1f, 0f); bar.anchorMax = new Vector2(1f, 1f);
+            bar.pivot = new Vector2(1f, 0.5f);
+            bar.offsetMin = new Vector2(-(barWidth + 3f), 4f);
+            bar.offsetMax = new Vector2(-3f, -34f);
+            bar.GetComponent<Image>().color = Hex(0x3A2A42); // track
+            RectTransform slide = UiKit.Rect("Sliding Area", bar);
+            UiKit.Stretch(slide, new Vector2(1f, 1f), new Vector2(-1f, -1f));
+            RectTransform handle = UiKit.Rect("Handle", slide, typeof(Image));
+            UiKit.Stretch(handle, Vector2.zero, Vector2.zero);
+            Image handleImg = handle.GetComponent<Image>();
+            handleImg.color = HeaderPink;
+            Scrollbar sb = bar.GetComponent<Scrollbar>();
+            sb.handleRect = handle;
+            sb.targetGraphic = handleImg;
+            sb.direction = Scrollbar.Direction.BottomToTop;
+            ColorBlock cb = sb.colors;
+            cb.highlightedColor = new Color(1f, 0.85f, 0.92f, 1f);
+            cb.pressedColor = new Color(0.85f, 0.75f, 0.82f, 1f);
+            sb.colors = cb;
+            sr.verticalScrollbar = sb;
+            sr.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
 
             Building = true;
             try { Fill(content, girl, f); }

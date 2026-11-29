@@ -1,10 +1,10 @@
-"""Makes the release zips in dist/ from the built LoveLevelViewer.dll.
+"""Makes the release zips in dist/ from the built TouristMod.dll.
 
 Usage:  python package.py <version> [path-to-CrushCrush-folder]
 
 The game folder (which must have BepInEx 5 x86 installed) can also come from
 $CRUSHCRUSH_DIR. If neither is given, the repo is assumed to live in
-<game>/_mods_src/LoveLevelViewer. BepInEx's loader files are copied from it into
+<game>/_mods_src/TouristMod. BepInEx's loader files are copied from it into
 the "with_BepInEx" zip.
 """
 import os
@@ -19,7 +19,7 @@ game = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("CRUSHCRUSH_DIR", os
 game = os.path.normpath(game)
 out = os.path.join(here, "dist")
 
-dll = os.path.join(here, "LoveLevelViewer.dll")
+dll = os.path.join(here, "TouristMod.dll")
 readme = os.path.join(here, "README.txt")
 core = os.path.join(game, "BepInEx", "core")
 for path in (dll, readme, core, os.path.join(game, "winhttp.dll")):
@@ -27,21 +27,21 @@ for path in (dll, readme, core, os.path.join(game, "winhttp.dll")):
         sys.exit("Missing: " + path + "  (build first, and check the game folder has BepInEx installed)")
 
 os.makedirs(out, exist_ok=True)
-plug = "BepInEx/plugins/LoveLevelViewer/"
+plug = "BepInEx/plugins/TouristMod/"
 
-full = os.path.join(out, f"LoveLevelViewer_v{ver}_with_BepInEx.zip")
+full = os.path.join(out, f"TouristMod_v{ver}_with_BepInEx.zip")
 with zipfile.ZipFile(full, "w", zipfile.ZIP_DEFLATED) as z:
     for f in ("winhttp.dll", "doorstop_config.ini", ".doorstop_version"):
         z.write(os.path.join(game, f), f)
     for f in sorted(os.listdir(core)):
         z.write(os.path.join(core, f), "BepInEx/core/" + f)
-    z.write(dll, plug + "LoveLevelViewer.dll")
+    z.write(dll, plug + "TouristMod.dll")
     z.write(readme, plug + "README.txt")
-    z.write(readme, "LoveLevelViewer_README.txt")
+    z.write(readme, "TouristMod_README.txt")
 
-only = os.path.join(out, f"LoveLevelViewer_v{ver}_plugin_only.zip")
+only = os.path.join(out, f"TouristMod_v{ver}_plugin_only.zip")
 with zipfile.ZipFile(only, "w", zipfile.ZIP_DEFLATED) as z:
-    z.write(dll, plug + "LoveLevelViewer.dll")
+    z.write(dll, plug + "TouristMod.dll")
     z.write(readme, plug + "README.txt")
 
 for p in (full, only):
