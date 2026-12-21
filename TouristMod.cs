@@ -8,6 +8,8 @@
 // * Dark One / Q-Pernikiss can be selected again after their storyline.
 // * SFW switch: SFW dialogue + Phone Fling pictures while NSFW mode is on.
 // * Phone Fling transcript: read-only log with both reply options side by side.
+// * Greeting replay, including reactions to the previously selected girl.
+// * Safe quit: avoids the crash report BepInEx causes when the game closes.
 //
 // SAFETY: this never changes saved progress. The girl's private `love` (and outfit) fields
 // are swapped to the viewed values ONLY for the duration of purely visual methods
@@ -18,6 +20,7 @@
 // the fling. View overrides live in memory only.
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -39,7 +42,7 @@ namespace TouristMod
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "local.touristmod";
-        public const string Version = "1.6.0";
+        public const string Version = "1.7.0";
 
         internal static ManualLogSource Log;
 
@@ -62,9 +65,9 @@ namespace TouristMod
         internal static ConfigEntry<KeyboardShortcut> SfwToggleKey;
         internal static ConfigEntry<float> SfwToggleOffsetX;
         internal static ConfigEntry<float> SfwToggleOffsetY;
-        internal static ConfigEntry<bool> ExitButton;
-        internal static ConfigEntry<float> ExitOffsetX;
-        internal static ConfigEntry<float> ExitOffsetY;
+        internal static ConfigEntry<bool> SafeQuit;
+        internal static ConfigEntry<float> GreetSelectorY;
+        internal static ConfigEntry<float> GreetButtonOffsetY;
         internal static ConfigEntry<float> TranscriptButtonNudgeX;
         internal static ConfigEntry<float> TranscriptButtonNudgeY;
         internal static ConfigEntry<int> TranscriptFontSize;
@@ -76,9 +79,7 @@ namespace TouristMod
             SfwToggleKey = Config.Bind("SFW Dialogue", "SfwToggleKey", new KeyboardShortcut(KeyCode.F9), "Key that flips SfwDialogue.");
             SfwToggleOffsetX = Config.Bind("SFW Dialogue", "SfwToggleOffsetX", -70f, "Top-bar switch position, X offset from the game's X close button.");
             SfwToggleOffsetY = Config.Bind("SFW Dialogue", "SfwToggleOffsetY", 0f, "Top-bar switch position, Y offset from the game's X close button.");
-            ExitButton = Config.Bind("Safe Exit", "ExitButton", true, "Show an Exit button in the top bar that saves and closes the game without the BepInEx exit crash report.");
-            ExitOffsetX = Config.Bind("Safe Exit", "ExitOffsetX", -140f, "Exit button position, X offset from the game's X close button.");
-            ExitOffsetY = Config.Bind("Safe Exit", "ExitOffsetY", 0f, "Exit button position, Y offset from the game's X close button.");
+            SafeQuit = Config.Bind("Safe Exit", "SafeQuit", true, "Quitting the game (its X button, the window's close button, Alt+F4) saves and closes without the crash report BepInEx otherwise causes. false = the game's normal quit.");
             TranscriptButtonNudgeX = Config.Bind("Phone Transcript", "TranscriptButtonNudgeX", -5f, "Transcript button: X nudge from its spot centred between the back arrow and the contact picture.");
             TranscriptButtonNudgeY = Config.Bind("Phone Transcript", "TranscriptButtonNudgeY", 0f, "Transcript button: Y nudge from that spot.");
             TranscriptFontSize = Config.Bind("Phone Transcript", "TranscriptFontSize", 13, "Font size of the transcript text.");
@@ -92,11 +93,14 @@ namespace TouristMod
             SelectorX = Config.Bind("Layout", "SelectorX", 50f, "X (centre) of the two line selectors, right of the meter.");
             TalkSelectorY = Config.Bind("Layout", "TalkSelectorY", 117f, "Y (centre) of the Talk/Flirt/Seduce line selector (level with that button).");
             PokeSelectorY = Config.Bind("Layout", "PokeSelectorY", 35f, "Y (centre) of the poke line selector.");
+            GreetSelectorY = Config.Bind("Layout", "GreetSelectorY", -47f, "Y (centre) of the greeting selector.");
+            GreetButtonOffsetY = Config.Bind("Layout", "GreetButtonOffsetY", -30f, "Greet button position, Y offset from the greeting selector.");
             UnlockFinishedGirls = Config.Bind("General", "UnlockFinishedGirls", true, "Let Dark One and Q-Pernikiss be selected again after their storyline ends (viewable up to Girlfriend).");
             ToggleKey = Config.Bind("General", "ToggleKey", new KeyboardShortcut(KeyCode.F8), "Show/hide the viewer controls.");
             ShowControls = Config.Bind("General", "ShowControls", true, "Whether the viewer controls are shown.");
 
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);
+            SafeExit.Install();
             Log.LogInfo("Tourist Mod " + Version + " loaded.");
         }
 
@@ -143,6 +147,9 @@ namespace TouristMod
         public static int ForcedLine;
         public static GirlModel.TextType ForcedType;
         public static GirlModel.TextType ForcedNudeType;
+
+        /// When set, Girl.Greeting() speaks this line instead of the one it picked.
+        public static GirlModel.GirlText ForcedGreet;
 
         public static bool InVisualScope { get { return swapped != null && !inReal; } }
 
@@ -355,6 +362,76 @@ namespace TouristMod
         {
             ViewState.EndReal(__state);
             return __exception;
+        }
+    }
+
+    /// Every greeting a girl can say at a level, in the order the selector shows them:
+    /// her level greetings, then the reactions that depend on which girl was selected before her
+    /// (mirrors the choices in Girl.Greeting()).
+    internal static class GreetingLines
+    {
+        internal struct Entry
+        {
+            public GirlModel.GirlText Text;
+            public string Caption; // null for a plain level greeting
+        }
+
+        public static List<Entry> For(Girl g)
+        {
+            List<Entry> list = new List<Entry>();
+            if (g == null || g.Data == null || g.Data.Text == null) return list;
+            GirlModel model = g.Data;
+            int level = ViewState.ViewedLevel(g);
+            bool nude = g.Clothing == Requirement.OutfitType.Nude && !ViewState.HasOverride(g);
+
+            foreach (GirlModel.GirlText t in DialogueLines.Matches(model, nude ? GirlModel.TextType.GreetNude : GirlModel.TextType.Greet, level))
+                Add(list, t, null);
+
+            // At Lover she reacts to the girl you came from; below Lover, a jealous line on a repeat visit.
+            GirlModel.TextType character = level >= ViewState.MaxLevel ? GirlModel.TextType.GreetCharacterGood : GirlModel.TextType.GreetCharacterBad;
+            foreach (GirlModel.GirlText t in model.Text)
+                if (t.Type == character && !string.IsNullOrEmpty(t.TargetGirl)) Add(list, t, "after " + t.TargetGirl);
+
+            if (level > 1)
+            {
+                // Remarks about the girl you came from ("idle<Name>Talk"), or about anyone ("idleAny").
+                if (model.OtherText != null)
+                {
+                    List<string> keys = new List<string>(model.OtherText.Keys);
+                    keys.Sort(StringComparer.OrdinalIgnoreCase);
+                    foreach (string key in keys)
+                    {
+                        if (key == "idleAny" || !key.StartsWith("idle") || !key.EndsWith("Talk") || key.Length <= 8) continue;
+                        foreach (GirlModel.GirlText t in model.OtherText[key]) Add(list, t, "about " + key.Substring(4, key.Length - 8));
+                    }
+                    List<GirlModel.GirlText> any;
+                    if (model.OtherText.TryGetValue("idleAny", out any))
+                        foreach (GirlModel.GirlText t in any) Add(list, t, "about anyone");
+                }
+                if (g.GirlName != Balance.GirlName.Ayano)
+                    foreach (GirlModel.GirlText t in DialogueLines.Matches(model, GirlModel.TextType.Ayano, level))
+                        Add(list, t, "after Ayano");
+            }
+            return list;
+        }
+
+        private static void Add(List<Entry> list, GirlModel.GirlText t, string caption)
+        {
+            if (t != null) list.Add(new Entry { Text = t, Caption = caption });
+        }
+    }
+
+    /// Girl.Greeting() ends with GetDialogueTranslationAndPlay(chosenLine, ..., "Greeting<level>").
+    /// While a greeting is forced, swap in the selected line there, so the game still sets her mood
+    /// and plays that line's voice.
+    [HarmonyPatch(typeof(Girl), "GetDialogueTranslationAndPlay")]
+    internal static class GreetingTextPatch
+    {
+        private static void Prefix(ref GirlModel.GirlText text, string type)
+        {
+            if (ViewState.ForcedGreet == null || type == null || !type.StartsWith("Greeting")) return;
+            text = ViewState.ForcedGreet;
+            ViewState.ForcedGreet = null;
         }
     }
 
@@ -590,6 +667,7 @@ namespace TouristMod
     {
         public GirlModel.TextType Normal;
         public GirlModel.TextType Nude;
+        public Func<Girl, int> Counter; // optional: count lines another way (greetings)
         public int Selected;
         public int Count;
         private string key = "";
@@ -612,7 +690,9 @@ namespace TouristMod
             {
                 key = k;
                 Selected = 0; // a different list of lines: back to normal random behaviour
-                Count = (g == null || g.Data == null) ? 0 : DialogueLines.Matches(g.Data, TypeFor(g), ViewState.ViewedLevel(g)).Count;
+                Count = (g == null || g.Data == null) ? 0
+                      : Counter != null ? Counter(g)
+                      : DialogueLines.Matches(g.Data, TypeFor(g), ViewState.ViewedLevel(g)).Count;
             }
             if (Selected > Count) Selected = 0;
             if (Label == null) return;
@@ -659,6 +739,17 @@ namespace TouristMod
             Normal = GirlModel.TextType.Talk, Nude = GirlModel.TextType.TalkNude,
             ActiveColor = new Color(1f, 0.85f, 0.3f, 1f),
         };
+        private readonly LineSelector greet = new LineSelector
+        {
+            Normal = GirlModel.TextType.Greet, Nude = GirlModel.TextType.GreetNude,
+            Counter = delegate (Girl g) { return GreetingLines.For(g).Count; },
+            ActiveColor = new Color(0.75f, 1f, 0.6f, 1f),
+        };
+        private Button greetButton;
+        private Image greetImage;
+        private Text greetText;
+        private static readonly Color GreetOn = new Color(0.45f, 0.65f, 0.35f, 0.95f);
+
         private readonly LineSelector poke = new LineSelector
         {
             Normal = GirlModel.TextType.Poke, Nude = GirlModel.TextType.PokeNude,
@@ -730,6 +821,16 @@ namespace TouristMod
             // Right of the meter: Talk selector (level with the Talk button), poke selector below.
             BuildSelector(talk, "Talk", new Vector2(Plugin.SelectorX.Value, Plugin.TalkSelectorY.Value));
             BuildSelector(poke, "Poke", new Vector2(Plugin.SelectorX.Value, Plugin.PokeSelectorY.Value));
+            // Greetings have no game button, so this selector gets its own Greet button below it.
+            BuildSelector(greet, "Greet", new Vector2(Plugin.SelectorX.Value, Plugin.GreetSelectorY.Value));
+            greetButton = MakeButton("Greet", font, new Vector3(Plugin.SelectorX.Value,
+                Plugin.GreetSelectorY.Value + Plugin.GreetButtonOffsetY.Value, 0f), new Vector2(60f, 15f), 10, out greetImage);
+            greetText = greetButton.GetComponentInChildren<Text>();
+            greetText.resizeTextForBestFit = true;
+            greetText.resizeTextMinSize = 6;
+            greetText.resizeTextMaxSize = 10;
+            greetText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            greetButton.onClick.AddListener(OnGreetClicked);
 
             ApplyVisibility();
             RefreshControls();
@@ -885,6 +986,19 @@ namespace TouristMod
 
             talk.Refresh(g, ArrowOn, Off);
             poke.Refresh(g, ArrowOn, Off);
+            greet.Refresh(g, ArrowOn, Off);
+            if (greetButton != null)
+            {
+                greetButton.interactable = g != null;
+                greetImage.color = g != null ? GreetOn : Off;
+                string cap = null;
+                if (g != null && greet.Selected > 0)
+                {
+                    List<GreetingLines.Entry> lines = GreetingLines.For(g);
+                    if (greet.Selected <= lines.Count) cap = lines[greet.Selected - 1].Caption;
+                }
+                greetText.text = cap ?? "Greet";
+            }
         }
 
         internal void StepSelector(LineSelector s, int delta)
@@ -1043,10 +1157,26 @@ namespace TouristMod
             else girls.SetGirlInternal(g, false, false, false, true);
         }
 
-        /// Greet at the viewed level without letting the game show its real Level Up prompt.
-        private void ShowGreeting(Girl g)
+        /// The Greet button: replay a greeting at the viewed level (0 = a random one, like the game).
+        private void OnGreetClicked()
         {
-            LocalizationContext ctx = g.Greeting(); // runs in visual scope
+            Girl g = Current;
+            if (g == null) return;
+            CancelReplay();
+            girls.InteractionBox.LevelUp = false;
+            GirlModel.GirlText forced = null;
+            List<GreetingLines.Entry> lines = GreetingLines.For(g);
+            if (greet.Selected > 0 && greet.Selected <= lines.Count) forced = lines[greet.Selected - 1].Text;
+            ShowGreeting(g, forced);
+        }
+
+        /// Greet at the viewed level without letting the game show its real Level Up prompt.
+        private void ShowGreeting(Girl g, GirlModel.GirlText forced = null)
+        {
+            LocalizationContext ctx;
+            ViewState.ForcedGreet = forced; // picked up by GreetingTextPatch, so mood + voice come from the game
+            try { ctx = g.Greeting(); }     // runs in visual scope
+            finally { ViewState.ForcedGreet = null; }
             girls.InteractionBox.Init(g, ctx, true, 0L, false, "Close");
             g.GetSprite(g.CurrentSpriteType, girls.SetSprite);
             ApplyMeter(g);
@@ -1398,65 +1528,39 @@ namespace TouristMod
         [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
         [DllImport("kernel32.dll")] private static extern bool TerminateProcess(IntPtr process, uint exitCode);
 
-        private static Button button;
-        private static Image image;
-        private static Text label;
-        private static float armedUntil;
-        private static float nextCheck;
+        private static bool installed;
+        private static bool allowNormalQuit;
 
-        private static readonly Color Idle = new Color(0.35f, 0.35f, 0.35f, 0.75f);
-        private static readonly Color Armed = new Color(0.85f, 0.25f, 0.30f, 0.95f);
+        /// Every normal quit (the game's X button via GameState.Quit, the window's close button,
+        /// Alt+F4) goes through Application.Quit, which asks Application.wantsToQuit first.
+        public static void Install()
+        {
+            if (installed) return;
+            installed = true;
+            Application.wantsToQuit += OnWantsToQuit;
+        }
+
+        private static bool OnWantsToQuit()
+        {
+            if (allowNormalQuit || Plugin.SafeQuit == null || !Plugin.SafeQuit.Value) return true;
+            // Still loading (nothing to save yet): let the game quit normally.
+            if (!GameState.Initialized || GameState.CurrentState == null) return true;
+            ExitNow();
+            return true; // only reached if saving failed: then quit the normal way
+        }
 
         public static void Tick()
         {
-            if (button != null && armedUntil > 0f && Time.unscaledTime > armedUntil) Disarm();
-            if (Time.unscaledTime < nextCheck) return;
-            nextCheck = Time.unscaledTime + 0.5f;
-            if (button == null)
-            {
-                if (GameState.CurrentState == null) return;
-                Transform close = GameState.CurrentState.transform.Find("Mute Buttons/Close Button");
-                if (close == null) return;
-                Text t = close.GetComponentInChildren<Text>();
-                Font font = t != null && t.font != null ? t.font : UiKit.Arial;
-                button = UiKit.Button(close.parent, "Exit", font, 12, new Vector2(64f, 22f), (RectTransform)close,
-                                      new Vector2(Plugin.ExitOffsetX.Value, Plugin.ExitOffsetY.Value),
-                                      Idle, out image, out label);
-                button.onClick.AddListener(OnClick);
-            }
-            bool show = Plugin.ExitButton.Value;
-            if (button.gameObject.activeSelf != show) button.gameObject.SetActive(show);
 #if TM_TEST
-            // Test builds only: press Exit automatically once, if the marker file exists.
+            // Test builds only: quit through the game's own quit (like its X button) once, if the marker file exists.
             string marker = System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "tm_test_exit");
-            if (System.IO.File.Exists(marker) && Time.realtimeSinceStartup > 60f)
+            if (System.IO.File.Exists(marker) && Time.realtimeSinceStartup > 60f && GameState.CurrentState != null)
             {
                 System.IO.File.Delete(marker);
-                Plugin.Log.LogInfo("Safe exit: TEST trigger");
-                ExitNow();
+                Plugin.Log.LogInfo("Safe exit: TEST trigger (GameState.Quit)");
+                GameState.CurrentState.Quit();
             }
 #endif
-        }
-
-        private static void Disarm()
-        {
-            armedUntil = 0f;
-            if (button == null) return;
-            image.color = Idle;
-            label.text = "Exit";
-        }
-
-        private static void OnClick()
-        {
-            if (armedUntil <= 0f)
-            {
-                // First click only arms it, so a stray click can't close the game.
-                armedUntil = Time.unscaledTime + 3f;
-                image.color = Armed;
-                label.text = "Exit?";
-                return;
-            }
-            ExitNow();
         }
 
         private static void ExitNow()
@@ -1464,7 +1568,7 @@ namespace TouristMod
             try
             {
                 Plugin.Log.LogInfo("Safe exit: saving...");
-                if (GameState.CurrentState != null) GameState.CurrentState.StoreState(true);
+                GameState.CurrentState.StoreState(true);
                 global::PlayerPrefs.Save(); // also writes the Steam Cloud save
                 if (SteamManager.Initialized) Steamworks.SteamAPI.Shutdown();
                 Plugin.Log.LogInfo("Safe exit: saved, closing.");
@@ -1473,7 +1577,7 @@ namespace TouristMod
             {
                 // Never skip a failed save: fall back to the game's normal quit.
                 Plugin.Log.LogError("Safe exit: save failed, using the normal quit instead: " + e);
-                Application.Quit();
+                allowNormalQuit = true;
                 return;
             }
             // BepInEx writes LogOutput.log in batches; flush it so the last lines aren't lost.
@@ -1639,6 +1743,7 @@ namespace TouristMod
 
         public static void Close(Cellphone phone)
         {
+            CallVoice.Stop();
             Transform messenger = phone.transform.Find("Phone UI/Messenger");
             Transform old = messenger != null ? messenger.Find(OverlayName) : null;
             if (old != null) UnityEngine.Object.Destroy(old.gameObject);
@@ -1769,12 +1874,36 @@ namespace TouristMod
             int lastChoice = 0;
             int rows = 0;
 
+            // Voiced phone-call lines are grouped into series: consecutive voiced lines up to the next
+            // reply prompt. Each series gets a "Play call" button (one per reply path when her lines differ).
+            RectTransform seriesRow = null;
+            List<CallVoice.Clip> pathA = null, pathB = null;
+            bool seriesForks = false;
+            Action closeSeries = delegate
+            {
+                if (seriesRow == null) return;
+                if (pathA.Count >= 2)
+                {
+                    if (seriesForks)
+                    {
+                        CallButton(seriesRow, f, girl, pathA, "Play call (reply 1 path)");
+                        CallButton(seriesRow, f, girl, pathB, "Play call (reply 2 path)");
+                    }
+                    else CallButton(seriesRow, f, girl, pathA, "Play call");
+                }
+                else UnityEngine.Object.Destroy(seriesRow.gameObject); // a single line has its own button
+                seriesRow = null;
+            };
+
             for (int i = 0; i < split.Length && m != null; i++)
             {
                 int r;
                 if (!int.TryParse(split[i], out r)) break;
                 if (r == -4 || r == -3) continue; // finished marker / incoming call marker
                 if (r > 0) break;                 // waiting timer: the player hasn't got further
+
+                bool voiced = !(m is PhoneModel.PhoneResponse) && !(m is PhoneModel.PhoneImage) && m.IsPhoneCall(girl);
+                if (!voiced || m.NewConversation) closeSeries();
 
                 if (m is PhoneModel.PhoneResponse)
                 {
@@ -1800,19 +1929,40 @@ namespace TouristMod
                     {
                         Single(content, f, img.FromPlayer, "[photo]", null);
                     }
-                    else if (m.HasAlternateMessage)
-                    {
-                        Pair(content, f, false, m.GetTranslatedMessage(girl), m.GetTranslatedAlternateMessage(girl),
-                             lastChoice == -2 ? 2 : 1, "After reply 1", "After reply 2");
-                    }
                     else
                     {
-                        Single(content, f, false, m.GetTranslatedMessage(girl), null);
+                        if (voiced && seriesRow == null)
+                        {
+                            seriesRow = Row(content, 0, 0);
+                            pathA = new List<CallVoice.Clip>();
+                            pathB = new List<CallVoice.Clip>();
+                            seriesForks = false;
+                        }
+                        CallVoice.Clip normal = new CallVoice.Clip { Msg = m, Alt = false };
+                        CallVoice.Clip alt = new CallVoice.Clip { Msg = m, Alt = m.HasAlternateMessage };
+                        if (m.HasAlternateMessage)
+                        {
+                            RectTransform[] pair = Pair(content, f, false, m.GetTranslatedMessage(girl), m.GetTranslatedAlternateMessage(girl),
+                                                        lastChoice == -2 ? 2 : 1, "After reply 1", "After reply 2");
+                            if (voiced) { PlayButton(pair[0], girl, normal); PlayButton(pair[1], girl, alt); }
+                        }
+                        else
+                        {
+                            RectTransform b = Single(content, f, false, m.GetTranslatedMessage(girl), null);
+                            if (voiced) PlayButton(b, girl, normal);
+                        }
+                        if (voiced)
+                        {
+                            pathA.Add(normal);
+                            pathB.Add(alt);
+                            if (m.HasAlternateMessage) seriesForks = true;
+                        }
                     }
                 }
                 rows++;
                 m = m.NextMessage;
             }
+            closeSeries();
 
             if (rows == 0) Divider(content, f, "Nothing here yet");
             else Divider(content, f, m == null ? "End of fling" : "You're up to here");
@@ -1832,7 +1982,7 @@ namespace TouristMod
             return row;
         }
 
-        private static void Bubble(Transform row, Font f, string text, Color bg, Color fg, string caption, Color captionColor)
+        private static RectTransform Bubble(Transform row, Font f, string text, Color bg, Color fg, string caption, Color captionColor)
         {
             RectTransform b = UiKit.Rect("Bubble", row, typeof(Image), typeof(VerticalLayoutGroup), typeof(LayoutElement));
             b.GetComponent<Image>().color = bg;
@@ -1856,6 +2006,7 @@ namespace TouristMod
                 c.fontStyle = FontStyle.Bold;
             }
             Wrapped(b, f, size, string.IsNullOrEmpty(text) ? "..." : text, fg);
+            return b;
         }
 
         private static Text Wrapped(Transform parent, Font f, int size, string text, Color color)
@@ -1874,34 +2025,72 @@ namespace TouristMod
             return t;
         }
 
-        private static void Single(Transform content, Font f, bool fromPlayer, string text, string caption)
+        private static RectTransform Single(Transform content, Font f, bool fromPlayer, string text, string caption)
         {
             RectTransform row = fromPlayer ? Row(content, 40, 0) : Row(content, 0, 40);
-            if (fromPlayer) Bubble(row, f, text, PlayerBubble, PlayerText, caption, PlayerCaption);
-            else Bubble(row, f, text, GirlBubble, GirlText, caption, GirlCaption);
+            if (fromPlayer) return Bubble(row, f, text, PlayerBubble, PlayerText, caption, PlayerCaption);
+            return Bubble(row, f, text, GirlBubble, GirlText, caption, GirlCaption);
         }
 
         /// Two options side by side; `chosen` (1 or 2) is the one the player's path used.
-        private static void Pair(Transform content, Font f, bool fromPlayer, string a, string b, int chosen, string capA, string capB)
+        private static RectTransform[] Pair(Transform content, Font f, bool fromPlayer, string a, string b, int chosen, string capA, string capB)
         {
             RectTransform row = Row(content, 0, 0);
-            PairBubble(row, f, fromPlayer, a, capA, chosen == 1);
-            PairBubble(row, f, fromPlayer, b, capB, chosen == 2);
+            return new[]
+            {
+                PairBubble(row, f, fromPlayer, a, capA, chosen == 1),
+                PairBubble(row, f, fromPlayer, b, capB, chosen == 2),
+            };
         }
 
-        private static void PairBubble(Transform row, Font f, bool fromPlayer, string text, string caption, bool onPath)
+        private static RectTransform PairBubble(Transform row, Font f, bool fromPlayer, string text, string caption, bool onPath)
         {
             string cap = caption + (onPath ? " (your path)" : "");
             if (fromPlayer)
             {
-                if (onPath) Bubble(row, f, text, PlayerBubble, PlayerText, cap, PlayerCaption);
-                else Bubble(row, f, text, PlayerOtherBubble, PlayerOtherText, cap, PlayerOtherCaption);
+                if (onPath) return Bubble(row, f, text, PlayerBubble, PlayerText, cap, PlayerCaption);
+                return Bubble(row, f, text, PlayerOtherBubble, PlayerOtherText, cap, PlayerOtherCaption);
             }
-            else
-            {
-                if (onPath) Bubble(row, f, text, GirlBubble, GirlText, cap, GirlCaption);
-                else Bubble(row, f, text, GirlOtherBubble, GirlOtherText, cap, GirlOtherCaption);
-            }
+            if (onPath) return Bubble(row, f, text, GirlBubble, GirlText, cap, GirlCaption);
+            return Bubble(row, f, text, GirlOtherBubble, GirlOtherText, cap, GirlOtherCaption);
+        }
+
+        /// Small play button in a voiced bubble's top-right corner.
+        private static void PlayButton(RectTransform bubble, PhoneModel girl, CallVoice.Clip clip)
+        {
+            VerticalLayoutGroup v = bubble.GetComponent<VerticalLayoutGroup>();
+            v.padding = new RectOffset(v.padding.left, 26, v.padding.top, v.padding.bottom);
+            RectTransform rt = UiKit.Rect("Play", bubble, typeof(Image), typeof(Button), typeof(LayoutElement));
+            rt.GetComponent<LayoutElement>().ignoreLayout = true;
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1f, 1f);
+            rt.anchoredPosition = new Vector2(-3f, -3f);
+            rt.sizeDelta = new Vector2(20f, 17f);
+            Image img = rt.GetComponent<Image>();
+            img.color = HeaderPink;
+            UiKit.Label(rt, UiKit.Arial, 10, "\u25B6", TextAnchor.MiddleCenter);
+            Button b = rt.GetComponent<Button>();
+            b.targetGraphic = img;
+            b.onClick.AddListener(delegate { CallVoice.PlayOne(girl, clip); });
+        }
+
+        /// "Play call" button for a series of voiced lines (stops when clicked again).
+        private static void CallButton(RectTransform row, Font f, PhoneModel girl, List<CallVoice.Clip> clips, string caption)
+        {
+            RectTransform rt = UiKit.Rect("Play call", row, typeof(Image), typeof(Button), typeof(LayoutElement));
+            LayoutElement le = rt.GetComponent<LayoutElement>();
+            le.minHeight = le.preferredHeight = 20f;
+            le.flexibleWidth = 1f;
+            Image img = rt.GetComponent<Image>();
+            img.color = HeaderPink;
+            string idle = "\u25B6 " + caption;
+            Text t = UiKit.Label(rt, UiKit.Arial, Mathf.Max(9, Plugin.TranscriptFontSize.Value - 2), idle, TextAnchor.MiddleCenter);
+            Button b = rt.GetComponent<Button>();
+            b.targetGraphic = img;
+            Transform overlay = row;
+            while (overlay != null && overlay.GetComponent<TranscriptWatcher>() == null) overlay = overlay.parent;
+            MonoBehaviour host = overlay != null ? overlay.GetComponent<TranscriptWatcher>() : null;
+            List<CallVoice.Clip> copy = new List<CallVoice.Clip>(clips);
+            b.onClick.AddListener(delegate { CallVoice.PlaySeries(host, girl, copy, t, idle); });
         }
 
         private static void Divider(Transform content, Font f, string text)
@@ -1909,6 +2098,125 @@ namespace TouristMod
             RectTransform row = Row(content, 0, 0);
             Text t = Wrapped(row, f, Mathf.Max(9, Plugin.TranscriptFontSize.Value - 2), "- " + text + " -", DividerText);
             t.alignment = TextAnchor.MiddleCenter;
+        }
+    }
+
+    /// Replays phone-call voice lines from the transcript.
+    /// The game plays a call line as a side effect of fetching its text (PhoneMessage.PlayAudio), which
+    /// also sets the wait before the next message. To leave fling timing untouched, the clip id is worked
+    /// out here with the same rule (message id + D/E or K/L column, I/J fallbacks) and handed straight
+    /// to the voice player. Only one thing plays at a time; anything new, or closing the transcript, stops it.
+    internal static class CallVoice
+    {
+        internal struct Clip
+        {
+            public PhoneModel.PhoneMessage Msg;
+            public bool Alt; // the "after reply 2" version
+        }
+
+        private static readonly AccessTools.FieldRef<PhoneModel.PhoneMessage, string> messageNsfw =
+            AccessTools.FieldRefAccess<PhoneModel.PhoneMessage, string>("_messageNSFW");
+        private static readonly AccessTools.FieldRef<PhoneModel.PhoneMessage, string> alternate =
+            AccessTools.FieldRefAccess<PhoneModel.PhoneMessage, string>("_alternateMessage");
+        private static readonly AccessTools.FieldRef<PhoneModel.PhoneMessage, string> alternateNsfw =
+            AccessTools.FieldRefAccess<PhoneModel.PhoneMessage, string>("_alternateMessageNsfw");
+        private static readonly AccessTools.FieldRef<Voiceover, Balance.GirlName> lastGirl =
+            AccessTools.FieldRefAccess<Voiceover, Balance.GirlName>("_lastPlayedGirl");
+        private static readonly AccessTools.FieldRef<Voiceover, string> lastId =
+            AccessTools.FieldRefAccess<Voiceover, string>("_lastPlayedId");
+        private static readonly AccessTools.FieldRef<Voiceover, List<GameObject>> blockers =
+            AccessTools.FieldRefAccess<Voiceover, List<GameObject>>("PlaybackBlockers");
+
+        private static MonoBehaviour host;
+        private static Coroutine series;
+        private static Text seriesLabel;
+        private static string seriesIdle;
+        private static AudioClip ours; // the clip we last started
+
+        public static void Stop()
+        {
+            if (series != null && host != null) host.StopCoroutine(series);
+            series = null;
+            if (seriesLabel != null) seriesLabel.text = seriesIdle;
+            seriesLabel = null;
+            Voiceover vo = GameState.Voiceover;
+            if (ours != null && vo != null && vo.VoiceoverSource != null && vo.VoiceoverSource.clip == ours && vo.VoiceoverSource.isPlaying)
+                vo.Stop();
+            ours = null;
+        }
+
+        public static void PlayOne(PhoneModel girl, Clip c)
+        {
+            Stop();
+            Play(girl, c);
+        }
+
+        /// Starts a series, or stops it if that same series is already playing.
+        public static void PlaySeries(MonoBehaviour owner, PhoneModel girl, List<Clip> clips, Text label, string idle)
+        {
+            bool same = series != null && seriesLabel == label;
+            Stop();
+            if (same || owner == null) return;
+            host = owner;
+            seriesLabel = label;
+            seriesIdle = idle;
+            label.text = "\u25A0 Stop";
+            series = owner.StartCoroutine(Run(girl, clips));
+        }
+
+        private static IEnumerator Run(PhoneModel girl, List<Clip> clips)
+        {
+            Voiceover vo = GameState.Voiceover;
+            foreach (Clip c in clips)
+            {
+                if (vo == null || vo.VoiceoverSource == null) break;
+                if (!Play(girl, c)) continue;
+                AudioSource src = vo.VoiceoverSource;
+                AudioClip clip = src.clip;
+                float waited = 0f;
+                while (!src.isPlaying && waited < 1f) { waited += Time.unscaledDeltaTime; yield return null; }
+                while (src.isPlaying && src.clip == clip) yield return null;
+                if (src.clip != clip) break; // something else took over the voice
+                yield return new WaitForSecondsRealtime(0.35f);
+            }
+            series = null;
+            if (seriesLabel != null) seriesLabel.text = seriesIdle;
+            seriesLabel = null;
+        }
+
+        private static bool Play(PhoneModel girl, Clip c)
+        {
+            Voiceover vo = GameState.Voiceover;
+            if (vo == null || vo.VoiceoverSource == null || c.Msg == null) return false;
+            List<GameObject> b = blockers(vo);
+            if (b != null && b.Count > 0) return false; // the voice player would only queue it for later
+
+            Balance.GirlName voice = girl.Id == 43 ? Balance.GirlName.MalloryPF
+                                   : girl.Id == 16 ? Balance.GirlName.ReneePF : Balance.GirlName.NovaPF;
+            string prefix = voice.ToLowerFriendlyString() + "_" + c.Msg.Id + "_";
+            bool nsfw = SfwText.NsfwForText();
+            string column;
+            if (c.Alt)
+                column = nsfw && !string.IsNullOrEmpty(alternateNsfw(c.Msg)) ? "L"
+                       : !string.IsNullOrEmpty(alternate(c.Msg)) ? "K"
+                       : nsfw && !string.IsNullOrEmpty(messageNsfw(c.Msg)) ? "E" : "D";
+            else
+                column = nsfw && !string.IsNullOrEmpty(messageNsfw(c.Msg)) ? "E" : "D";
+
+            bool ok = TryPlay(vo, voice, prefix + column);
+            if (!ok && column == "D") ok = TryPlay(vo, voice, prefix + "I");
+            if (!ok && column == "E") ok = TryPlay(vo, voice, prefix + "J");
+            if (ok) ours = vo.VoiceoverSource.clip;
+            else Plugin.Log.LogDebug("Call voice not found: " + prefix + column);
+            return ok;
+        }
+
+        private static bool TryPlay(Voiceover vo, Balance.GirlName voice, string id)
+        {
+            // The voice player won't repeat the line it played last; a replay should always play.
+            lastGirl(vo) = Balance.GirlName.Unknown;
+            lastId(vo) = string.Empty;
+            return vo.Play(voice, Voiceover.BundleType.Special, id, 0f);
         }
     }
 
@@ -1950,6 +2258,8 @@ namespace TouristMod
             AccessTools.FieldRefAccess<Cellphone, PhoneModel>("CurrentGirl");
 
         internal void Init(Cellphone p, PhoneModel g) { phone = p; girl = g; }
+
+        private void OnDestroy() { CallVoice.Stop(); }
 
         private void Update()
         {

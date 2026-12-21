@@ -7,12 +7,12 @@ Relationships in Crush Crush only go forward. This mod lets you look back.
 ## Features
 
 - **View any level you've reached.** Drag along the Affection Meter to see a girl as she was at an earlier level: her look, poses, greetings, and the Talk/Poke/Gift/Date lines and voice for that level. **Live** returns to her real level. Outfits are Lover-only, so they're hidden below Lover and come back on Live.
-- **Replay a level-up.** **Level up** plays the level-up into the level you're viewing, like the game does: part 1, the game's Level Up button, part 2, then the level-up banner and the milestone picture (Awkward Besties, Girlfriend, Lover). It's only a replay: it can't level her up or unlock achievements.
-- **Pick a specific line.** Selectors next to the meter choose an exact Talk/Flirt/Seduce line or poke line instead of a random one. Selected lines play as previews, with no hearts and no cooldown. At 0 the game behaves normally.
-- **SFW switch.** With NSFW mode on, switch dialogue (text and voice) and Phone Fling pictures to their SFW versions. The game's own NSFW setting is unchanged. Only shown if NSFW mode is on.
-- **Phone Fling transcript.** A read-only log of a fling up to where you've got, with both reply options side by side and your pick highlighted, plus a scrollbar.
-- **Safe Exit.** An Exit button in the top bar that saves and closes the game without the crash report BepInEx otherwise causes on quit (see below).
-- **Dark One & Q-Pernikiss.** Can be selected again after their storyline ends (viewable up to Girlfriend).
+- **Replay a level-up.** **Level up** plays the level-up dialogue of the level you're viewing including the level-up banner at the top of the screen and the milestone picture (Awkward Besties, Girlfriend, Lover). It's only a replay: it can't level her up or unlock achievements.
+- **Pick a specific line.** Selectors next to the meter choose an exact Talk/Flirt/Seduce line, poke line or greeting instead of a random one. Greetings include the reactions that normally depend on which girl you had open before ("after Ayano", "about Cassie"), replayed with a Greet button. Selected lines play as previews, with no hearts and no cooldown. At 0 the game behaves normally.
+- **SFW switch.** With NSFW mode on dialogue (text and voice) and Phone Fling pictures switch to their SFW versions. The game's own NSFW setting is unchanged. Only shown if NSFW mode is on.
+- **Phone Fling transcript.** A read-only log of a fling up to where you've got, with both reply options side by side and your pick highlighted, plus a scrollbar. Voiced phone-call lines get a play button, and each stretch of a call up to the next reply can be played through (per reply path). Replays don't touch fling timers.
+- **Safe quit.** BepInEx had a bug with Unity that caused crash reports to be generated on close.  This is fixed - you can close the game how you wish (its X button, the window's close button, Alt+F4) and it saves and closes without the crash report (see below.)
+- **Dark One & Q-Pernikiss.** Can be selected again after their storyline ends (viewable up to Girlfriend).  It still displays their x'd out profile picture, but just click them and they are there.
 
 **View-only by design:** the mod never changes saved progress, hearts, money or outfits, and never unlocks content you haven't reached.
 
@@ -39,7 +39,7 @@ Requirements:
 sh build.sh "/d/SteamLibrary/steamapps/common/CrushCrush"
 
 # Make the release zips in dist/
-python package.py 1.6.0 "D:/SteamLibrary/steamapps/common/CrushCrush"
+python package.py 1.7.0 "D:/SteamLibrary/steamapps/common/CrushCrush"
 ```
 
 To test, copy `TouristMod.dll` into the game's `BepInEx/plugins/` with the game closed.
@@ -58,7 +58,7 @@ A game update can break the patches. If it does, the log will usually say which 
 
 ### Crash report on exit (BepInEx, not this mod)
 
-With BepInEx loaded, a normal quit crashes inside Mono's shutdown (`mono_jit_cleanup` → `mono_domain_free`) and Steam files a crash report. Tested: the stock game exits cleanly, BepInEx alone crashes, and the `HarmonyBackend` setting doesn't change it. It happens after the game has saved, so progress is safe. The **Exit** button runs the game's own quit-time save (`GameState.StoreState(force)` + `PlayerPrefs.Save()`, including the Steam Cloud write), shuts Steam down, then ends the process before Mono's cleanup. For testing, building with `CSC_FLAGS=-define:TM_TEST` adds an automatic Exit trigger (only when `BepInEx/config/tm_test_exit` exists).
+With BepInEx loaded, a normal quit crashes inside Mono's shutdown (`mono_jit_cleanup` → `mono_domain_free`) and Steam files a crash report. Tested: the stock game exits cleanly, BepInEx alone crashes, and the `HarmonyBackend` setting doesn't change it. It happens after the game has saved, so progress is safe. The mod hooks `Application.wantsToQuit`, which every normal quit passes through: it runs the game's own quit-time save (`GameState.StoreState(force)` + `PlayerPrefs.Save()`, including the Steam Cloud write), shuts Steam down, then ends the process before Mono's cleanup. If the save fails, the normal quit goes ahead. For testing, building with `CSC_FLAGS=-define:TM_TEST` makes the game quit itself through `GameState.Quit()` once, 60 s after launch, when `BepInEx/config/tm_test_exit` exists.
 
 ## License
 

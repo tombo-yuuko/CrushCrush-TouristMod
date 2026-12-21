@@ -1,4 +1,4 @@
-TOURIST MOD  v1.6.0  -  a mod for Crush Crush (Steam, Windows)
+TOURIST MOD  v1.7.0  -  a mod for Crush Crush (Steam, Windows)
 =====================================================================
 
 Relationships in Crush Crush only go forward. This mod lets you look back:
@@ -33,8 +33,10 @@ On the girl screen, around the Affection Meter:
 
 * Line selectors (right of meter) Up/down arrows (or mouse wheel on the
   [ ^ ] [ 3/7 ] [ v ]             number) pick a specific line.
-                                  Top (gold):   Talk/Flirt/Seduce lines.
-                                  Bottom (blue): poke lines.
+                                  Top (gold):    Talk/Flirt/Seduce lines.
+                                  Middle (blue): poke lines.
+                                  Bottom (green): greetings, played with the
+                                  Greet button under it (see below).
                                   0 = normal game behaviour (random line,
                                   hearts, cooldown). 1+ = the Talk button /
                                   clicking her plays that exact line as a
@@ -42,6 +44,14 @@ On the girl screen, around the Affection Meter:
                                   poke line is selected, clicking her doesn't
                                   add hearts; set it back to 0 for that.
                                   Nude outfits have their own lines.
+
+* Greet (under the bottom         Replays a greeting at the level you're
+  selector)                       viewing. 0 = a random one, like selecting
+                                  her. The list holds her level greetings,
+                                  then the reactions that normally depend on
+                                  which girl you had open before her; the
+                                  Greet button names the trigger, e.g.
+                                  "after Ayano" or "about Cassie".
 
 * F8                              Show / hide the controls.
 
@@ -63,11 +73,18 @@ On the girl screen, around the Affection Meter:
                                   her lines that change with your pick are
                                   shown both ways. Scroll with the mouse wheel
                                   or the scrollbar. Never changes the fling.
+                                  Phone calls (Renee, Nova, Mallory): each
+                                  voiced line has a play button, and each run
+                                  of voiced lines up to the next reply has a
+                                  "Play call" button (one per reply path where
+                                  her lines differ). Click it again, start
+                                  another line, or close the transcript to
+                                  stop. Replays never change fling timers.
 
-* Exit (top bar, left of SFW)     Saves and closes the game without the crash
-                                  report BepInEx causes on a normal quit (see
-                                  NOTES). Click once ("Exit?"), then again
-                                  within 3 seconds to confirm.
+* Safe quit                       Closing the game (its X button, the window's
+                                  close button, Alt+F4) saves and closes
+                                  without the crash report BepInEx otherwise
+                                  causes (see NOTES). Nothing to click.
 
 * Dark One & Q-Pernikiss          Normally locked once their storyline ends.
                                   With this mod you can select them again and
@@ -85,7 +102,7 @@ INSTALL
 3. Start the game. The first launch takes a few seconds longer.
 
 Check it worked: BepInEx\LogOutput.log should contain
-"Tourist Mod 1.6.0 loaded."
+"Tourist Mod 1.7.0 loaded."
 
 Upgrading from "Love Level Viewer" (this mod's old name, v1.5.1 or older)?
 Delete BepInEx\plugins\LoveLevelViewer\ first. While it's there, the new
@@ -103,8 +120,9 @@ After the first launch, edit (with the game closed):
     BepInEx\config\local.touristmod.cfg
 
   LeftButtonsX, LiveY, LevelUpY   Move the Live / Level up buttons.
-  SelectorX, TalkSelectorY,       Move the two line selectors.
-  PokeSelectorY
+  SelectorX, TalkSelectorY,       Move the line selectors and the Greet
+  PokeSelectorY, GreetSelectorY,  button.
+  GreetButtonOffsetY
   UnlockFinishedGirls             false = keep Dark One / Q-Pernikiss locked
                                   after their storyline, like the base game.
   ToggleKey                       Key that shows/hides the controls.
@@ -114,7 +132,7 @@ After the first launch, edit (with the game closed):
   SfwToggleOffsetX / Y            Move the SFW switch.
   TranscriptButtonNudgeX / Y      Nudge the phone's Transcript button.
   TranscriptFontSize              Transcript text size.
-  ExitButton / ExitOffsetX / Y    Show / move the Exit button.
+  SafeQuit                        false = use the game's normal quit.
 
 
 UNINSTALL
@@ -136,8 +154,9 @@ NOTES
   crashes at the very end of a normal quit (inside Mono's shutdown), and
   Steam files a crash report. It happens with BepInEx alone, without this
   mod, and the stock game doesn't do it. It's harmless: the game has
-  already saved by then. Use the mod's Exit button to avoid it; it runs the
-  game's own save first, then closes before the crashing step.
+  already saved by then. The mod's safe quit avoids it: when you close the
+  game it runs the game's own save, then closes before the crashing step.
+  (Ending the game from Steam's Stop button skips this.)
 * The SFW switch doesn't change girl intros/cutscenes whose text is packed
   with their NSFW pictures.
 * Bundled loader: BepInEx 5.4.23.6 (x86), https://github.com/BepInEx/BepInEx
